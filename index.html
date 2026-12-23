@@ -13,7 +13,7 @@
     .btn-mic { background: #8b5cf6; color: white; font-size: 18px; width: 85%; }
     .btn-mic.listening { background: #ef4444; animation: pulse 1s infinite; }
     input { width: 80%; padding: 12px; margin-top: 12px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: white; font-size: 15px; }
-    .log { margin-top: 20px; background: #0f172a; padding: 15px; border-radius: 12px; text-align: left; font-family: monospace; font-size: 14px; line-height: 1.5; min-height: 90px; border: 1px solid #334155; }
+    .log { margin-top: 20px; background: #0f172a; padding: 15px; border-radius: 12px; text-align: left; font-family: monospace; font-size: 14px; line-height: 1.5; min-height: 90px; border: 1px solid #334155; word-break: break-word; }
     @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.03); } 100% { transform: scale(1); } }
   </style>
 </head>
@@ -21,26 +21,22 @@
   <div class="panel">
     <h1>🤖 ROBO-SCOUT × GigaChat</h1>
     
-    <!-- Кнопка подключения к Bluetooth HC-06 прямо из браузера -->
     <button id="btBtn" class="btn btn-bt" onclick="connectBluetooth()">📡 Подключить Bluetooth (HC-06)</button>
     <br>
     
-    <!-- Кнопка голосового ввода -->
     <button id="micBtn" class="btn btn-mic" onclick="startVoice()">🎤 Сказать логическую задачу</button>
     
-    <input type="text" id="promptInput" placeholder="Пример: Если 4+4=8 едь вперед, иначе голова влево" onkeydown="if(event.key==='Enter') processCommand(this.value)">
+    <input type="text" id="promptInput" placeholder="Пример: Если 4+4=8 едь вперед, иначе голова влево" onkeydown="if(event.key==='Enter') runAI(this.value)">
     
-    <div class="log" id="logBox">1. Подключите HC-06 по Bluetooth.<br>2. Нажмите «Сказать» и произнесите условие.</div>
+    <div class="log" id="logBox">1. Подключите HC-06 по Bluetooth.<br>2. Нажмите «Сказать» или введите текст и нажмите Enter.</div>
   </div>
 
   <script>
-    // Сюда вставите ссылку на вашу бесплатную функцию в Vercel / Yandex Cloud
     const BACKEND_URL = "https://functions.yandexcloud.net/d4en49ctlc5m1v63ve2r";
     
     let portWriter = null;
     const logBox = document.getElementById('logBox');
 
-    // 1. Прямое подключение к COM-порту Bluetooth HC-06 через Chrome/Edge/Яндекс
     async function connectBluetooth() {
       try {
         const port = await navigator.serial.requestPort();
@@ -58,17 +54,15 @@
       }
     }
 
-    // Отправка команды на Arduino
     async function sendToRobot(cmd, lcdText) {
       if (!portWriter) {
-        logBox.innerHTML += "<br>⚠️ <i>Робот не подключен по Bluetooth (режим симуляции).</i>";
+        logBox.innerHTML += "<br>⚠️ <i>Робот не подключен по Bluetooth (тест в браузере).</i>";
         return;
       }
       await portWriter.write(`T:${lcdText}\n`);
       await portWriter.write(`${cmd}\n`);
     }
 
-    // 2. Голосовое распознавание в браузере
     function startVoice() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) return alert("Откройте сайт в Google Chrome или Яндекс Браузере!");
@@ -82,7 +76,7 @@
       rec.onresult = (e) => {
         const text = e.results[0][0].transcript;
         document.getElementById('promptInput').value = text;
-        processCommand(text);
+        runAI(text);
       };
       rec.onend = () => {
         micBtn.classList.remove('listening');
@@ -91,8 +85,8 @@
       rec.start();
     }
 
-    // 3. Отправка фразы в GigaChat через ваш бесплатный облачный бэкенд
-    async function processCommand(phrase) {
+    async function runAI(phrase) {
+      if (!phrase || !phrase.trim()) return;
       logBox.innerHTML = `🗣️ Вы: <b>${phrase}</b><br>⏳ GigaChat анализирует логику...`;
       try {
         const res = await fetch(BACKEND_URL, {
@@ -100,12 +94,24 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt: phrase })
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch (err) {
+          logBox.innerHTML = `❌ Сервер вернул не JSON:<br><code>${rawText}</code>`;
+          return;
+        }
+
+        if (!data.cmd) {
+          logBox.innerHTML = `⚠️ Ответ Yandex Cloud:<br><code>${JSON.stringify(data)}</code>`;
+          return;
+        }
         
         logBox.innerHTML = `🗣️ Вы: <b>${phrase}</b><br>🧠 GigaChat: <b>${data.comment}</b><br>📡 Команда: <code>${data.cmd}</code> | Экран: <code>${data.lcd}</code>`;
         await sendToRobot(data.cmd, data.lcd);
       } catch (e) {
-        logBox.innerHTML = `❌ Ошибка связи с сервером GigaChat: ${e.message}`;
+        logBox.innerHTML = `❌ Ошибка связи: ${e.message}`;
       }
     }
   </script>
