@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>ROBO-SCOUT × GigaChat AI</title>
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; background: #0b1120; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+    .panel { background: #1e293b; padding: 30px; border-radius: 20px; width: 90%; max-width: 520px; box-shadow: 0 20px 40px rgba(0,0,0,0.6); text-align: center; }
+    h1 { margin-top: 0; font-size: 24px; color: #38bdf8; }
+    .btn { border: none; padding: 14px 24px; font-size: 16px; border-radius: 12px; cursor: pointer; font-weight: 600; margin: 8px; transition: 0.2s; }
+    .btn-bt { background: #3b82f6; color: white; }
+    .btn-bt.connected { background: #10b981; }
+    .btn-mic { background: #8b5cf6; color: white; font-size: 18px; width: 85%; }
+    .btn-mic.listening { background: #ef4444; animation: pulse 1s infinite; }
+    input { width: 80%; padding: 12px; margin-top: 12px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: white; font-size: 15px; }
+    .log { margin-top: 20px; background: #0f172a; padding: 15px; border-radius: 12px; text-align: left; font-family: monospace; font-size: 14px; line-height: 1.5; min-height: 90px; border: 1px solid #334155; }
+    @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.03); } 100% { transform: scale(1); } }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h1>🤖 ROBO-SCOUT × GigaChat</h1>
+    
+    <!-- Кнопка подключения к Bluetooth HC-06 прямо из браузера -->
+    <button id="btBtn" class="btn btn-bt" onclick="connectBluetooth()">📡 Подключить Bluetooth (HC-06)</button>
+    <br>
+    
+    <!-- Кнопка голосового ввода -->
+    <button id="micBtn" class="btn btn-mic" onclick="startVoice()">🎤 Сказать логическую задачу</button>
+    
+    <input type="text" id="promptInput" placeholder="Пример: Если 4+4=8 едь вперед, иначе голова влево" onkeydown="if(event.key==='Enter') processCommand(this.value)">
+    
+    <div class="log" id="logBox">1. Подключите HC-06 по Bluetooth.<br>2. Нажмите «Сказать» и произнесите условие.</div>
+  </div>
+
+  <script>
+    // Сюда вставите ссылку на вашу бесплатную функцию в Vercel / Yandex Cloud
+    const BACKEND_URL = "https://vercel.app";
+    
+    let portWriter = null;
+    const logBox = document.getElementById('logBox');
+
+    // 1. Прямое подключение к COM-порту Bluetooth HC-06 через Chrome/Edge/Яндекс
+    async function connectBluetooth() {
+      try {
+        const port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+        const textEncoder = new TextEncoderStream();
+        textEncoder.readable.pipeTo(port.writable);
+        portWriter = textEncoder.writable.getWriter();
+
+        const btBtn = document.getElementById('btBtn');
+        btBtn.innerText = "✅ HC-06 Подключен";
+        btBtn.classList.add('connected');
+        logBox.innerHTML = "✅ Bluetooth подключен! Робот готов к командам GigaChat.";
+      } catch (err) {
+        logBox.innerHTML = "❌ Ошибка Bluetooth: " + err.message;
+      }
+    }
+
+    // Отправка команды на Arduino
+    async function sendToRobot(cmd, lcdText) {
+      if (!portWriter) {
+        logBox.innerHTML += "<br>⚠️ <i>Робот не подключен по Bluetooth (режим симуляции).</i>";
+        return;
+      }
+      await portWriter.write(`T:${lcdText}\n`);
+      await portWriter.write(`${cmd}\n`);
+    }
+
+    // 2. Голосовое распознавание в браузере
+    function startVoice() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) return alert("Откройте сайт в Google Chrome или Яндекс Браузере!");
+
+      const rec = new SpeechRecognition();
+      rec.lang = 'ru-RU';
+      const micBtn = document.getElementById('micBtn');
+      micBtn.classList.add('listening');
+      micBtn.innerText = "🎙️ Говорите...";
+
+      rec.onresult = (e) => {
+        const text = e.results[0][0].transcript;
+        document.getElementById('promptInput').value = text;
+        processCommand(text);
+      };
+      rec.onend = () => {
+        micBtn.classList.remove('listening');
+        micBtn.innerText = "🎤 Сказать логическую задачу";
+      };
+      rec.start();
+    }
+
+    // 3. Отправка фразы в GigaChat через ваш бесплатный облачный бэкенд
+    async function processCommand(phrase) {
+      logBox.innerHTML = `🗣️ Вы: <b>${phrase}</b><br>⏳ GigaChat анализирует логику...`;
+      try {
+        const res = await fetch(BACKEND_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: phrase })
+        });
+        const data = await res.json();
+        
+        logBox.innerHTML = `🗣️ Вы: <b>${phrase}</b><br>🧠 GigaChat: <b>${data.comment}</b><br>📡 Команда: <code>${data.cmd}</code> | Экран: <code>${data.lcd}</code>`;
+        await sendToRobot(data.cmd, data.lcd);
+      } catch (e) {
+        logBox.innerHTML = `❌ Ошибка связи с сервером GigaChat: ${e.message}`;
+      }
+    }
+  </script>
+</body>
+</html>
